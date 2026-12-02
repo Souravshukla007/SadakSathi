@@ -12,11 +12,6 @@ export async function POST(req: NextRequest) {
         if (session instanceof NextResponse) return session;
         const userId = session.id;
 
-        const recent = await prisma.complaint.count({ where: { userId, createdAt: { gte: new Date(Date.now() - 86_400_000) } } });
-        if (recent >= MAX_REPORTS_PER_DAY) {
-            return NextResponse.json({ message: `You can file up to ${MAX_REPORTS_PER_DAY} reports a day. Try again tomorrow.` }, { status: 429 });
-        }
-
         const body = await req.json();
 
         const { issueType, description, street, city, state, zipcode, latitude, longitude, evidenceUrl, videoUrl } = body;
@@ -44,22 +39,32 @@ export async function POST(req: NextRequest) {
         const parsedLat = Number.isFinite(lat) ? lat : null;
         const parsedLng = Number.isFinite(lng) ? lng : null;
 
-        const complaint = await prisma.complaint.create({
-            data: {
-                userId,
-                issueType,
-                description,
-                street,
-                city,
-                state,
-                zipcode,
-                latitude:    parsedLat,
-                longitude:   parsedLng,
-                evidenceUrl: evidenceUrl || null,
-                videoUrl:    videoUrl || null,
-                status: 'Submitted',
-            },
+        const complaint = await prisma.$transaction(async (tx) => {
+            // One report at a time per user (lock released at commit): otherwise 25 parallel posts
+            // all read "19 today" before any is saved, and all get through the daily cap.
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(1, hashtext(${userId}))`;
+            const recent = await tx.complaint.count({ where: { userId, createdAt: { gte: new Date(Date.now() - 86_400_000) } } });
+            if (recent >= MAX_REPORTS_PER_DAY) return null;
+            return tx.complaint.create({
+                data: {
+                    userId,
+                    issueType,
+                    description,
+                    street,
+                    city,
+                    state,
+                    zipcode,
+                    latitude:    parsedLat,
+                    longitude:   parsedLng,
+                    evidenceUrl: evidenceUrl || null,
+                    videoUrl:    videoUrl || null,
+                    status: 'Submitted',
+                },
+            });
         });
+        if (!complaint) {
+            return NextResponse.json({ message: `You can file up to ${MAX_REPORTS_PER_DAY} reports a day. Try again tomorrow.` }, { status: 429 });
+        }
 
         // ── Automatic duplicate detection ──────────────────────────────────
         const duplicateOfId = await checkAndFlagDuplicate({

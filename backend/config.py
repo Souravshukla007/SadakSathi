@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     OCR_ENABLED: bool = True
 
     # --- Duplication Detection ---
+    # false skips loading ResNet50 + Sentence-BERT (~300-400 MB RAM). The web app's own location rule
+    # (same type, open, within 100 m, last 30 days) still flags duplicates; this engine only adds
+    # matches to open reports older than 30 days that are still in its in-memory index.
+    DUPLICATE_ENGINE_ENABLED: bool = True
     LOCATION_THRESHOLD: float = 0.1   # km — max distance to consider location similar
     TEXT_SIMILARITY_THRESHOLD: float = 0.65
     N_CLUSTERS: int | None = None      # K-Means clusters (None = auto)

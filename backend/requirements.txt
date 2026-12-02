@@ -34,8 +34,6 @@ ultralytics>=8.4.0  # YOLO26 weights; track callbacks only fire in mode=track
 geopy>=2.4.0
 
 # --- NLP similarity (duplication detection) ---
-# Pin python-bidi to pure-Python version (>=0.6 requires Rust/maturin)
-python-bidi==0.4.2
 sentence-transformers>=3.0.0,<4
 transformers>=4.40,<5  # Florence-2 remote code and torch 2.2 need transformers 4.x
 scikit-learn>=1.4.0

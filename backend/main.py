@@ -126,19 +126,22 @@ async def lifespan(app: FastAPI):
         logger.info("ℹ️  OCR disabled via OCR_ENABLED=false.")
 
     # ── 5. Duplicate Complaint Detector ──
-    try:
-        from ml.duplication import create_detector
-
-        detector = create_detector(
-            location_threshold=settings.LOCATION_THRESHOLD,
-            text_similarity_threshold=settings.TEXT_SIMILARITY_THRESHOLD,
-            n_clusters=settings.N_CLUSTERS,
-        )
-        app.state.detector = detector
-        logger.info("✅ Duplicate detector initialized.")
-    except ImportError as e:
+    if not settings.DUPLICATE_ENGINE_ENABLED:
         app.state.detector = None
-        logger.warning(f"⚠️  ML dependencies not installed ({e}). Duplicate detection disabled.")
+        logger.info("ℹ️  Duplicate engine disabled via DUPLICATE_ENGINE_ENABLED=false.")
+    else:
+        try:
+            from ml.duplication import create_detector
+
+            app.state.detector = create_detector(
+                location_threshold=settings.LOCATION_THRESHOLD,
+                text_similarity_threshold=settings.TEXT_SIMILARITY_THRESHOLD,
+                n_clusters=settings.N_CLUSTERS,
+            )
+            logger.info("✅ Duplicate detector initialized.")
+        except ImportError as e:
+            app.state.detector = None
+            logger.warning(f"⚠️  ML dependencies not installed ({e}). Duplicate detection disabled.")
 
     logger.info("🚀 SadakSathi ML Backend is ready.")
     yield

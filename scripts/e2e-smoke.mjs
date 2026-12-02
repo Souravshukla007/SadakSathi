@@ -108,6 +108,15 @@ check([v1.status, v2.status].sort().join() === '200,409', 'two simultaneous upvo
 r = await citizen('/api/complaints/my');
 check(r.status === 200 && r.data.length === 2, 'citizen sees both own reports', r.data?.length);
 
+// The daily cap used to be a count-then-insert, so parallel posts all slipped past it. Own IP for the sign-up limit.
+const flooder = client();
+await flooder('/api/auth/signup', { method: 'POST', headers: { 'x-forwarded-for': `flood-${run}` }, json: { firstName: 'E2E', lastName: 'Flooder', email: `e2e-flood-${run}@example.test`, password: 'RoadSafety123' } });
+// No location (skips duplicate checks) and no photo (keeps it light).
+const noLocation = { ...complaint, latitude: null, longitude: null, evidenceUrl: null };
+const flood = await Promise.all(Array.from({ length: 25 }, () => flooder('/api/complaints', { method: 'POST', json: noLocation })));
+const accepted = flood.filter(f => f.status === 201).length;
+check(accepted === 20 && flood.filter(f => f.status === 429).length === 5, '25 parallel reports: exactly 20 accepted (daily cap holds)', flood.map(f => f.status).join(','));
+
 r = await citizen('/api/account/profile', { method: 'PUT', json: { fullName: 'E2E Citizen', city: 'x'.repeat(500) } });
 check(r.status === 400, 'profile update rejects over-long fields', r.status);
 r = await citizen('/api/account/profile');

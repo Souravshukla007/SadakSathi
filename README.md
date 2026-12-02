@@ -41,7 +41,7 @@ If you are a recruiter or hiring manager reviewing this repository, here is the 
 > [!TIP]
 > **Challenge:** Many serverless platforms (like Render or Railway) fail when compiling dependencies with heavy underlying C++/Rust binaries (such as EasyOCR or python-bidi $\ge 0.6$ compilation wheels).
 >
-> **Solution:** The system's OCR architecture was redesigned to rely on **pure-Python Hugging Face transformers** loading Florence-2. Dependencies were tightly pinned to `python-bidi==0.4.2` and pure-Python packages. This ensured clean, headless Docker compilations and eliminated dependency compilation issues on remote hosting containers.
+> **Solution:** The system's OCR architecture was redesigned to rely on **pure-Python Hugging Face transformers** loading Florence-2. EasyOCR and its `python-bidi` dependency were dropped, leaving pinned, prebuilt wheels only. This ensured clean, headless Docker compilations and eliminated dependency compilation issues on remote hosting containers.
 
 ### 3. Resolving PyTorch 2.2.2 Transformer Attribute Mismatches
 > [!WARNING]
@@ -456,7 +456,7 @@ On Windows PowerShell use `Copy-Item` instead of `cp`. Then fill in `.env`:
 | `NEXT_PUBLIC_APP_URL` | Public URL of the web app (OAuth redirects) |
 | `FASTAPI_BASE_URL` | Where the ML backend runs (default `http://127.0.0.1:8000`) |
 | `ML_API_KEY` | Shared secret sent to the ML backend; must equal `ML_API_KEY` in `backend/.env`. Generate it like `JWT_SECRET`. |
-| `CAPACITOR_SERVER_URL` | URL the Android app loads; empty uses the bundled files |
+| `CAPACITOR_SERVER_URL` | URL the Android app loads; empty bundles only `mobile/index.html`, a page asking for a rebuild with this set |
 
 `backend/.env` holds the ML settings:
 
@@ -464,6 +464,7 @@ On Windows PowerShell use `Copy-Item` instead of `cp`. Then fill in `.env`:
 | :--- | :--- | :--- |
 | `ML_API_KEY` | empty | Required `X-API-Key` on every endpoint except `/health`. **Set it whenever the ML server is reachable from the internet**; empty leaves it open (local development only, a warning is logged). |
 | `OCR_ENABLED` | `true` | `true` loads Florence-2 and reads number plates (~1 GB RAM, ~1.6 s per plate on CPU). `false` skips loading it: plates are still detected, just not read. |
+| `DUPLICATE_ENGINE_ENABLED` | `true` | `true` loads ResNet50 + Sentence-BERT for the multimodal duplicate check (~300–400 MB RAM). `false` skips them; the web app's location rule (same type, open, within 100 m, last 30 days) still flags duplicates. |
 | `PARALLEL_PROCESSING` | `false` | `false`: one copy of each detection model, so requests for the same model run one at a time (least RAM). `true`: loads `PARALLEL_WORKERS` copies of each YOLO model so that many requests run at the same time. Florence OCR stays one shared copy either way. |
 | `PARALLEL_WORKERS` | `2` | Copies per model when parallel processing is on (each adds roughly 50–100 MB of RAM). |
 | `DEVICE` | `auto` | `auto`, `cpu` or `cuda`. |
@@ -546,6 +547,8 @@ To try a model on one image without the servers: `python run_detection.py path/t
 **Tuned for the Pi:**
 * YOLO weights are exported to NCNN at image build time. NCNN is the format Ultralytics recommends for ARM CPUs.
 * Plate OCR is off by default (`OCR_ENABLED=false`). Florence-2 needs about 1 GB of RAM and takes several seconds per plate on ARM. Turn it on for a Pi 5 with 8 GB.
+* The multimodal duplicate engine is off by default (`DUPLICATE_ENGINE_ENABLED=false`), which saves ResNet50 + Sentence-BERT (~300–400 MB RAM). Duplicates are still caught by the location rule in the web app.
+* Browsers can't change the per-video work settings (`sample_rate`, `frame_stride`, `tracker`): the web app drops them, so one upload can't hold the single model copy longer than the defaults allow.
 * One model copy (`PARALLEL_PROCESSING=false`), 4 inference threads (`ML_THREADS`), small Postgres buffers, and a Node heap cap.
 * Fonts ship in the repo, so builds work offline.
 * Measured idle footprint in testing (OCR off): ~360 MB RAM for the whole stack.

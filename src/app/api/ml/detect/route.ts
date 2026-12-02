@@ -24,21 +24,25 @@ const ML_TIMEOUT_MS = 280_000;
  * `uploadId` is the file's hash: the same footage scanned twice is saved once (returns -1 when already saved).
  */
 async function saveViolations(detections: Detection[], uploadId: string): Promise<number> {
-  if (await prisma.trafficViolation.count({ where: { frameId: { startsWith: uploadId } } })) return -1;
   const plates = detections.filter((d) => d.plate_text);
   const rows = detections
     .map((d) => ({ d, type: VIOLATION_BY_CLASS[d.class_name.toLowerCase().replace(/\s+/g, "")] }))
     .filter((r) => r.type);
-  await prisma.$transaction(rows.map(({ d, type }) => {
-    const frameId = d.first_seen_frame == null ? uploadId : `${uploadId}:${d.first_seen_frame}`;
-    return prisma.trafficViolation.create({
-      data: {
-        type, confidence: d.confidence, frameId, plateText: plateFor(d, plates),
-        vehicle: { create: { frameId, vehicleType: "two-wheeler", confidence: d.confidence } },
-      },
-    });
-  }));
-  return rows.length;
+  return prisma.$transaction(async (tx) => {
+    // Same file uploaded twice at once: the lock makes the second wait, then see the first one's rows.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(2, hashtext(${uploadId}))`;
+    if (await tx.trafficViolation.count({ where: { frameId: { startsWith: uploadId } } })) return -1;
+    for (const { d, type } of rows) {
+      const frameId = d.first_seen_frame == null ? uploadId : `${uploadId}:${d.first_seen_frame}`;
+      await tx.trafficViolation.create({
+        data: {
+          type, confidence: d.confidence, frameId, plateText: plateFor(d, plates),
+          vehicle: { create: { frameId, vehicleType: "two-wheeler", confidence: d.confidence } },
+        },
+      });
+    }
+    return rows.length;
+  }, { timeout: 30_000 }); // a long video can carry dozens of violations, one insert each
 }
 
 /**
@@ -69,6 +73,9 @@ export async function POST(req: NextRequest) {
     // A broken or cut-off upload is the client's problem, not "the detector is offline".
     return NextResponse.json({ success: false, message: "The upload did not arrive in full. Try again, or use a smaller file." }, { status: 400 });
   }
+  // Work-per-frame knobs stay at the server defaults: sample_rate=1 or frame_stride=1 from a browser
+  // would make one video hold the single model copy several times longer for everyone.
+  for (const knob of ["sample_rate", "frame_stride", "tracker"]) form.delete(knob);
 
   let res: Response;
   try {
@@ -81,7 +88,7 @@ export async function POST(req: NextRequest) {
     }
     console.error("[/api/ml/detect] Proxy error:", err);
     return NextResponse.json(
-      { success: false, message: "The detection server is not reachable. Start it on port 8000 (see README)." },
+      { success: false, message: "The detection server is not reachable right now. Try again in a few minutes." },
       { status: 503 },
     );
   }
