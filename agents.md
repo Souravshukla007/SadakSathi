@@ -53,8 +53,6 @@ You are the sole developer building the **FastAPI backend** (Python) to serve ML
 | `UserActivity` | Audit log for user actions | `userId`, `action`, `details` |
 | `Complaint` | Road issue reports from citizens | `userId`, `issueType`, `description`, `street/city/state/zipcode`, `latitude/longitude`, `status`, `isDuplicate`, `originalReportId`, `evidenceUrl`, `videoUrl` |
 | `Upvote` | Community upvotes on complaints | `complaintId`, `userId` |
-| `Feedback` | User feedback on resolved complaints | `complaintId`, `userId`, `rating`, `comment`, `imageUrl` |
-| `DetectionResult` | ML model output per complaint | `complaintId`, `type`, `payload` (JSON) |
 | `ChatThread` | Threads for citizen-authority messaging | `complaintId` |
 | `ChatMessage` | Individual chat messages | `threadId`, `senderId`, `senderRole`, `text` |
 | `VehicleDetection` | Detected vehicles from traffic AI | `frameId`, `vehicleType`, `confidence` |
@@ -71,7 +69,6 @@ You are the sole developer building the **FastAPI backend** (Python) to serve ML
 
 ### 3.3 Key Schema Notes
 - `Complaint.isDuplicate` and `Complaint.originalReportId` are the hooks for the duplication detection system — when a new complaint is detected as a duplicate, `isDuplicate = true` and `originalReportId` links to the original.
-- `DetectionResult.payload` is a `Json` field — flexible storage for ML model outputs (bounding boxes, confidence scores, class labels, etc.).
 - `User.role` is currently a free-text `String`, meaning there's no enum enforcing valid values.
 
 ---

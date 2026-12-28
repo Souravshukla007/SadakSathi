@@ -119,11 +119,6 @@ def load_traffic_model(model_path: str, device: str = "auto"):
         return None
 
 
-def get_traffic_model():
-    """Return the global traffic model instance."""
-    return _global_traffic_model
-
-
 def load_ocr_reader(**kwargs):
     """
     Initialize Florence-2 for number plate text extraction.
@@ -435,6 +430,9 @@ def assess_traffic_video(
 
         # track_id → best detection info (avoid counting same object per frame)
         unique_track_violations: dict[int, dict] = {}
+        # track_id → (area, crop) of the biggest sighting of each plate. A plate is first seen far away
+        # and tiny; it is read once, after the video, from its largest crop.
+        best_plate_crops: dict[int, tuple[int, np.ndarray]] = {}
 
         frame_idx = 0
 
@@ -472,17 +470,18 @@ def assess_traffic_video(
                 display_name = info["display"]
                 bbox         = {"x1": x1, "y1": y1, "x2": x2, "y2": y2}
 
-                # OCR — only attempt once per track_id to avoid redundant calls
-                plate_text = None
                 if (
                     run_ocr
+                    and _florence_ocr_loaded
                     and frame_image is not None
                     and is_plate_class(raw_cls)
                     and track_id is not None
                 ):
-                    existing = unique_track_violations.get(track_id, {})
-                    if not existing.get("plate_text"):
-                        plate_text = read_plate_text(frame_image, bbox)
+                    area = (x2 - x1) * (y2 - y1)
+                    if area > best_plate_crops.get(track_id, (-1, None))[0]:
+                        pad = 6  # same margin read_plate_text adds
+                        crop = frame_image[max(0, y1 - pad):y2 + pad, max(0, x1 - pad):x2 + pad].copy()
+                        best_plate_crops[track_id] = (area, crop)
 
                 detection = {
                     "frame_index":  source_frame,
@@ -493,7 +492,6 @@ def assess_traffic_video(
                     "confidence":   round(confidence, 4),
                     "bbox":         bbox,
                     "priority":     priority,
-                    "plate_text":   plate_text,
                 }
                 all_detections.append(detection)
 
@@ -508,13 +506,16 @@ def assess_traffic_video(
                             "first_seen_frame": source_frame,
                             "first_seen_sec":   timestamp_sec,
                             "confidence":       round(confidence, 4),
-                            "plate_text":       plate_text,
+                            "plate_text":       None,
                         }
-                    elif plate_text and not unique_track_violations[track_id].get("plate_text"):
-                        # Update plate text if we got OCR later
-                        unique_track_violations[track_id]["plate_text"] = plate_text
 
             frame_idx += 1
+
+        # One OCR call per plate, on its largest crop (the crop is the whole image, so no extra margin).
+        for track_id, (_, crop) in best_plate_crops.items():
+            if track_id in unique_track_violations:
+                h, w = crop.shape[:2]
+                unique_track_violations[track_id]["plate_text"] = read_plate_text(crop, {"x1": 0, "y1": 0, "x2": w, "y2": h})
 
         # ── Build summary ──
         class_counts:    dict[str, int] = {}

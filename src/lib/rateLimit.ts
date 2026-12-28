@@ -15,5 +15,8 @@ export function allow(key: string, limit: number, windowMs: number): boolean {
     return w.count <= limit;
 }
 
+/** Clear `key`'s count (e.g. after a correct password). */
+export const forget = (key: string) => { windows.delete(key); };
+
 /** Client IP as seen by the reverse proxy (Caddy sets X-Forwarded-For); falls back to a shared bucket. */
 export const clientIp = (req: Request) => req.headers.get('x-forwarded-for')?.split(',')[0].trim() || 'unknown';

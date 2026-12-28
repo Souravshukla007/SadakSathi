@@ -29,10 +29,15 @@ services:
       # Pi defaults: plate OCR off (Florence-2 needs ~1 GB RAM and takes seconds per plate on ARM),
       # one model copy. Raise these on a Pi 5 with 8 GB.
       OCR_ENABLED: ${OCR_ENABLED:-false}
+      # ResNet50 + Sentence-BERT duplicate engine (~300-400 MB RAM). Off: the web app's location rule
+      # still flags duplicates (same type, open, within 100 m, last 30 days).
+      DUPLICATE_ENGINE_ENABLED: ${DUPLICATE_ENGINE_ENABLED:-false}
       PARALLEL_PROCESSING: ${PARALLEL_PROCESSING:-false}
       PARALLEL_WORKERS: ${PARALLEL_WORKERS:-2}
       OMP_NUM_THREADS: ${ML_THREADS:-4}
       HF_HOME: /home/app/.cache/huggingface
+      # ResNet50 weights land here too, so they survive container rebuilds instead of re-downloading.
+      TORCH_HOME: /home/app/.cache/huggingface/torch
     volumes: [hf-cache:/home/app/.cache/huggingface]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]

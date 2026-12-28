@@ -54,7 +54,8 @@ async function findWithMlEngine(c: NewComplaint & { lat: number; lng: number }):
     });
     try {
         const res = await post('/duplicate/check', report);
-        const verdict = res.ok ? await res.json() : null;
+        if (!res.ok) return null; // engine off (DUPLICATE_ENGINE_ENABLED=false) or failing: don't also send add-report
+        const verdict = await res.json();
         const originalId: string | undefined = verdict?.is_duplicate ? verdict.original_report_id : undefined;
         // Only trust IDs that are real, still-open originals in our DB.
         if (originalId && await prisma.complaint.count({ where: { id: originalId, isDuplicate: false, status: OPEN_STATUSES } })) return originalId;

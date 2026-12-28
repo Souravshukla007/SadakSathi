@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 
 // One points rule for the leaderboard and the profile rank:
-// 10 per original report (duplicates and rejected reports earn nothing) + 5 per upvote *received* from someone else.
+// 10 per original report + 5 per upvote *received* on one from someone else (duplicates and rejected reports earn nothing).
 // Ties: earlier account first, then id, so both places always agree on a position.
 const POINTS = Prisma.sql`
     SELECT u.id, u."fullName", u.role, u."createdAt",
@@ -12,7 +12,7 @@ const POINTS = Prisma.sql`
            (COALESCE(c.n, 0) * 10 + COALESCE(v.n, 0) * 5)::int AS points
     FROM "User" u
     LEFT JOIN (SELECT "userId", COUNT(*) AS n FROM "Complaint" WHERE NOT "isDuplicate" AND status <> 'Rejected' GROUP BY "userId") c ON c."userId" = u.id
-    LEFT JOIN (SELECT cp."userId", COUNT(*) AS n FROM "Upvote" up JOIN "Complaint" cp ON cp.id = up."complaintId" WHERE up."userId" <> cp."userId" GROUP BY cp."userId") v ON v."userId" = u.id
+    LEFT JOIN (SELECT cp."userId", COUNT(*) AS n FROM "Upvote" up JOIN "Complaint" cp ON cp.id = up."complaintId" WHERE up."userId" <> cp."userId" AND NOT cp."isDuplicate" AND cp.status <> 'Rejected' GROUP BY cp."userId") v ON v."userId" = u.id
     WHERE u.role = 'user'`; // citizens only: staff and admin accounts don't compete
 
 export type LeaderboardRow = {

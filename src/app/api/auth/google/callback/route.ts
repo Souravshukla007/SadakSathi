@@ -56,9 +56,11 @@ export async function GET(req: NextRequest) {
             return NextResponse.redirect(`${baseUrl}/auth?error=EmailRequired`);
         }
 
+        const email = String(googleUser.email).toLowerCase(); // emails are stored lowercase
+
         // 3. Check if the user already exists in the database
         let user = await prisma.user.findUnique({
-            where: { email: googleUser.email },
+            where: { email },
         });
 
         // Staff accounts sign in with their password only, so a Google identity for a staff
@@ -70,12 +72,12 @@ export async function GET(req: NextRequest) {
         // 4. Create a new user if they don't exist
         if (!user) {
             // Generate a placeholder username based on the email or name
-            const baseUsername = googleUser.email.split('@')[0];
+            const baseUsername = email.split('@')[0];
             const uniqueSuffix = crypto.randomUUID().slice(0, 12);
             
             user = await prisma.user.create({
                 data: {
-                    email: googleUser.email,
+                    email,
                     fullName: googleUser.name || 'Google User',
                     username: `${baseUsername}_${uniqueSuffix}`,
                     role: 'user',

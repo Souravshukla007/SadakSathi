@@ -108,6 +108,15 @@ check([v1.status, v2.status].sort().join() === '200,409', 'two simultaneous upvo
 r = await citizen('/api/complaints/my');
 check(r.status === 200 && r.data.length === 2, 'citizen sees both own reports', r.data?.length);
 
+// The daily cap used to be a count-then-insert, so parallel posts all slipped past it. Own IP for the sign-up limit.
+const flooder = client();
+await flooder('/api/auth/signup', { method: 'POST', headers: { 'x-forwarded-for': `flood-${run}` }, json: { firstName: 'E2E', lastName: 'Flooder', email: `e2e-flood-${run}@example.test`, password: 'RoadSafety123' } });
+// No location (skips duplicate checks) and no photo (keeps it light).
+const noLocation = { ...complaint, latitude: null, longitude: null, evidenceUrl: null };
+const flood = await Promise.all(Array.from({ length: 25 }, () => flooder('/api/complaints', { method: 'POST', json: noLocation })));
+const accepted = flood.filter(f => f.status === 201).length;
+check(accepted === 20 && flood.filter(f => f.status === 429).length === 5, '25 parallel reports: exactly 20 accepted (daily cap holds)', flood.map(f => f.status).join(','));
+
 r = await citizen('/api/account/profile', { method: 'PUT', json: { fullName: 'E2E Citizen', city: 'x'.repeat(500) } });
 check(r.status === 400, 'profile update rejects over-long fields', r.status);
 r = await citizen('/api/account/profile');
@@ -136,6 +145,8 @@ const threadId = r.data?.threadId;
 check(r.status === 200 && threadId, 'citizen opens a chat about the complaint', JSON.stringify(r.data));
 r = await citizen('/api/chat', { method: 'POST', json: { threadId, text: 'When will this be fixed?' } });
 check(r.status === 200, 'citizen sends a message', r.status);
+r = await voter(`/api/chat?threadId=${threadId}`);
+check(r.status === 403, "a citizen cannot read another citizen's thread", r.status);
 
 // ── Sessions ────────────────────────────────────────────────────────────────
 const oldCookie = citizen.cookie();
@@ -153,7 +164,11 @@ check(r.status === 200, 'a revoked session cookie gets the login page, not a red
 const guesser = client();
 for (let i = 0; i < 5; i++) await guesser('/api/auth/login', { method: 'POST', json: { email: `e2e-voter-${run}@example.test`, password: 'wrong-guess' } });
 r = await guesser('/api/auth/login', { method: 'POST', json: { email: `e2e-voter-${run}@example.test`, password: 'RoadSafety123' } });
-check(r.status === 429, 'five wrong passwords lock the account, even against the right one', r.status);
+check(r.status === 429, 'five wrong passwords lock this visitor out, even against the right one', r.status);
+r = await client()('/api/auth/login', { method: 'POST', headers: { 'x-forwarded-for': `owner-${run}` }, json: { email: `E2E-Voter-${run}@Example.test`, password: 'RoadSafety123' } });
+check(r.status === 200, "a stranger's wrong guesses don't lock the owner out (email in any case)", r.status);
+r = await client()('/api/auth/signup', { method: 'POST', headers: { 'x-forwarded-for': `squat-${run}` }, json: { firstName: 'E2E', lastName: 'Squatter', email: 'traffic_desk', password: 'RoadSafety123' } });
+check(r.status === 400, 'sign-up refuses an "email" that would shadow a staff username', r.status);
 
 // Parallel guesses used to all read "not locked" before any failure was counted. Own IP so the per-IP login limit doesn't interfere.
 const raceIp = { 'x-forwarded-for': `race-${run}` };
@@ -193,6 +208,15 @@ r = await traffic('/api/auth/login', { method: 'POST', json: { email: 'traffic@s
 check(r.status === 200 && r.data.redirectUrl === '/Traffic', 'traffic staff log in with their email', JSON.stringify(r.data));
 r = await traffic(`/api/chat?threadId=${threadId}`);
 check(r.status === 403, 'traffic staff cannot read municipal threads', r.status);
+r = await traffic(`/api/municipal/complaints/${firstId}`, { method: 'PATCH', json: { remarks: 'Not ours' } });
+check(r.status === 403, 'traffic staff cannot edit a road (municipal) report', r.status);
+
+// The desk accounts are shared: one officer logging out must not sign out the others.
+const colleague = client();
+r = await colleague('/api/auth/login', { method: 'POST', json: { email: 'municipal_desk', password: process.env.AUTHORITY_SEED_PASSWORD } });
+r = await colleague('/api/auth/logout', { method: 'POST' });
+r = await municipal('/api/auth/me');
+check(r.status === 200, "one officer's logout leaves the rest of the desk signed in", r.status);
 r = await traffic('/api/traffic/analytics');
 check(r.status === 200 && typeof r.data.totalViolations === 'number', 'traffic desk reads analytics', JSON.stringify(r.data));
 r = await traffic('/api/traffic/challan', { method: 'POST', json: { violationId: 'does-not-exist' } });

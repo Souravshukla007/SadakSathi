@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 const findMany = vi.fn(async () => []);
 vi.mock("@/lib/prisma", () => ({ prisma: { complaint: { findMany, count: vi.fn(async () => 0), update: vi.fn() } } }));
-vi.mock("@/lib/mlBackend", () => ({ mlFetch: vi.fn(async () => { throw new Error("ML down"); }) }));
+const mlFetch = vi.fn(async (...args: unknown[]): Promise<Response> => { throw new Error(`ML down (${args[0]})`); });
+vi.mock("@/lib/mlBackend", () => ({ mlFetch }));
 const { haversineDistance, checkAndFlagDuplicate } = await import("./duplicateDetection");
 
 describe("checkAndFlagDuplicate", () => {
@@ -14,6 +15,14 @@ describe("checkAndFlagDuplicate", () => {
     expect(where.status).toEqual({ notIn: ["Completed", "ResolvedReviewed", "Rejected"] });
     // Two reports filed at the same moment must not flag each other (both would vanish from the feed).
     expect((where.createdAt as { lt: Date }).lt).toBe(createdAt);
+  });
+
+  it("skips add-report when the ML engine is switched off (503)", async () => {
+    mlFetch.mockClear();
+    mlFetch.mockImplementationOnce(async () => new Response("off", { status: 503 }));
+    const id = await checkAndFlagDuplicate({ id: "n2", createdAt: new Date(), issueType: "Pothole", description: "x", lat: 18.52, lng: 73.85, evidenceUrl: null });
+    expect(id).toBeNull();
+    expect(mlFetch.mock.calls.map(c => c[0])).toEqual(["/duplicate/check"]);
   });
 });
 

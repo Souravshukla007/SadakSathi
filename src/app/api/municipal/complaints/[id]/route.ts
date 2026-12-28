@@ -91,8 +91,6 @@ export async function DELETE(req: NextRequest, context: { params: Promise<{ id: 
 
         // Must delete related records first due to foreign keys; all-or-nothing
         await prisma.$transaction([
-            prisma.detectionResult.deleteMany({ where: { complaintId: id } }),
-            prisma.feedback.deleteMany({ where: { complaintId: id } }),
             prisma.upvote.deleteMany({ where: { complaintId: id } }),
             prisma.chatMessage.deleteMany({ where: { thread: { complaintId: id } } }),
             prisma.chatThread.deleteMany({ where: { complaintId: id } }),

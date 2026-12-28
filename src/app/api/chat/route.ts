@@ -112,7 +112,8 @@ export async function GET(req: NextRequest) {
                 include: {
                     messages: { orderBy: { createdAt: 'desc' }, take: 1 }
                 },
-                orderBy: { updatedAt: 'desc' }
+                orderBy: { updatedAt: 'desc' },
+                take: 100, // the inbox polls every 3 s: send the active threads, not every thread ever
             });
 
             // Fetch user info for each thread

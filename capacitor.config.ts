@@ -8,7 +8,8 @@ const serverUrl = process.env.CAPACITOR_SERVER_URL;
 const config: CapacitorConfig = {
   appId: 'com.sadaksathi.app',
   appName: 'SadakSathi',
-  webDir: 'public',
+  // Not public/: it holds the downloadable APK, which would end up inside every new APK.
+  webDir: 'mobile',
   ...(serverUrl ? { server: { url: serverUrl, cleartext: serverUrl.startsWith('http://') } } : {}),
 };
 

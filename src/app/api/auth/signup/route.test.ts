@@ -28,4 +28,12 @@ describe("POST /api/auth/signup", () => {
     expect(res.status).toBe(201);
     expect(create.mock.calls[0][0].data.role).toBe("user");
   });
+
+  it("refuses an \"email\" without @ (it would shadow a staff username at login)", async () => {
+    const req = new Request("http://localhost/api/auth/signup", {
+      method: "POST",
+      body: JSON.stringify({ firstName: "Eve", lastName: "Squatter", email: "traffic_desk", password: "pw123456" }),
+    });
+    expect((await POST(req)).status).toBe(400);
+  });
 });

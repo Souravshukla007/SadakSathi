@@ -94,11 +94,6 @@ def load_model(model_path: str, device: str = "auto"):
         return None
 
 
-def get_model():
-    """Return the global model instance."""
-    return _global_model
-
-
 def get_device() -> str:
     """Get the current device string."""
     if _global_model is None:
@@ -433,28 +428,32 @@ def assess_road_video(
         best_annotated_frame: np.ndarray | None = None
 
         while True:
+            # Frames we don't analyse are only grabbed: no conversion to a BGR image (cheaper on a Pi).
+            if frame_idx % sample_rate:
+                if not cap.grab():
+                    break
+                frame_idx += 1
+                continue
             ret, frame = cap.read()
             if not ret:
                 break
 
-            if frame_idx % sample_rate == 0:
-                result, annotated_frame = assess_road_image(
-                    frame, model, conf_threshold=conf_threshold, device=device, return_annotated=True
-                )
-                if result.get("success") and result.get("detections"):
-                    det_count = len(result["detections"])
-                    for det in result["detections"]:
-                        det["frame_index"] = frame_idx
-                        det["timestamp_sec"] = round(frame_idx / fps, 2)
-                    all_detections.extend(result["detections"])
+            result, annotated_frame = assess_road_image(
+                frame, model, conf_threshold=conf_threshold, device=device, return_annotated=True
+            )
+            if result.get("success") and result.get("detections"):
+                det_count = len(result["detections"])
+                for det in result["detections"]:
+                    det["frame_index"] = frame_idx
+                    det["timestamp_sec"] = round(frame_idx / fps, 2)
+                all_detections.extend(result["detections"])
 
-                    # Keep track of the richest annotated frame
-                    if det_count > best_frame_det_count and annotated_frame is not None:
-                        best_frame_det_count = det_count
-                        best_annotated_frame = annotated_frame.copy()
+                # Keep track of the richest annotated frame
+                if det_count > best_frame_det_count and annotated_frame is not None:
+                    best_frame_det_count = det_count
+                    best_annotated_frame = annotated_frame.copy()
 
-                frames_analyzed += 1
-
+            frames_analyzed += 1
             frame_idx += 1
 
         cap.release()

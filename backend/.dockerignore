@@ -5,3 +5,5 @@ __pycache__/
 uploads/
 tests/
 .env
+# Older road weights, used only by run_detection.py at the repo root; the server never loads them.
+models/best_model_nano_0.81_map@50_score.pt

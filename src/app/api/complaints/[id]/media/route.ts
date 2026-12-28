@@ -17,7 +17,8 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
     return new Response(new Uint8Array(media.bytes), {
         headers: {
             'Content-Type': media.type,
-            'Cache-Control': 'private, max-age=3600',
+            // Short: the URL stays the same when staff replace the resolution photo.
+            'Cache-Control': 'private, max-age=60',
             // Even if someone opens it directly, it is inert content, not a page.
             'Content-Security-Policy': "default-src 'none'; sandbox",
         },

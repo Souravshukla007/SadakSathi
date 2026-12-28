@@ -32,9 +32,6 @@ router = APIRouter(prefix="/detect/traffic", tags=["Traffic Detection"])
 
 MAX_IMAGE_SIZE = 20 * 1024 * 1024   # 20 MB
 
-# model.track(persist=True) keeps tracker state on the shared model and Florence-2 OCR is shared,
-
-
 # ─────────────────────────────────────────────────────────────────────────────
 #  POST /detect/traffic/image
 # ─────────────────────────────────────────────────────────────────────────────

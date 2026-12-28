@@ -41,7 +41,7 @@ If you are a recruiter or hiring manager reviewing this repository, here is the 
 > [!TIP]
 > **Challenge:** Many serverless platforms (like Render or Railway) fail when compiling dependencies with heavy underlying C++/Rust binaries (such as EasyOCR or python-bidi $\ge 0.6$ compilation wheels).
 >
-> **Solution:** The system's OCR architecture was redesigned to rely on **pure-Python Hugging Face transformers** loading Florence-2. Dependencies were tightly pinned to `python-bidi==0.4.2` and pure-Python packages. This ensured clean, headless Docker compilations and eliminated dependency compilation issues on remote hosting containers.
+> **Solution:** The system's OCR architecture was redesigned to rely on **pure-Python Hugging Face transformers** loading Florence-2. EasyOCR and its `python-bidi` dependency were dropped, leaving pinned, prebuilt wheels only. This ensured clean, headless Docker compilations and eliminated dependency compilation issues on remote hosting containers.
 
 ### 3. Resolving PyTorch 2.2.2 Transformer Attribute Mismatches
 > [!WARNING]
@@ -225,11 +225,10 @@ The system uses a PostgreSQL database, managed through Prisma ORM.
                   └─────────┬───────┘                │
                             │ 1                      │ 1
                             │                        │
-                            ├─────────────────┐      │
-                            │ 1..*            │ 1..* │ 0..1
-                  ┌─────────▼───────┐┌────────▼─┐┌───┴─────────────┐
-                  │ DetectionResult ││  Upvote  ││    Feedback     │
-                  └─────────────────┘└──────────┘└─────────────────┘
+                            │ 1..*                   │ 0..1
+                  ┌─────────▼───────┐                │
+                  │     Upvote      │     (originalReportId:
+                  └─────────────────┘      duplicate → original)
 
  ┌──────────────────┐           ┌──────────────────┐           ┌───────────┐
  │ VehicleDetection │──────────►│ TrafficViolation │──────────►│  Challan  │
@@ -239,9 +238,8 @@ The system uses a PostgreSQL database, managed through Prisma ORM.
 <details>
 <summary><b>📂 Click to View Detailed Prisma Models Overview</b></summary>
 
-*   **User:** Contains account information, avatars (saved as text-based URIs), geographic details (city, state), and points for civic gamification. One-to-many relationship with `Complaint`, `Feedback`, `Upvote`, and auditing logs (`UserActivity`).
+*   **User:** Contains account information, avatars (saved as text-based URIs), geographic details (city, state), and points for civic gamification. One-to-many relationship with `Complaint`, `Upvote`, and auditing logs (`UserActivity`).
 *   **Complaint:** Citizen-reported road issues. Contains coordinates, addresses, and state variables (`isDuplicate` and `originalReportId` to hook into the duplicate detection pipeline).
-*   **DetectionResult:** Saved outputs from the YOLO road-hazard model. Links back to the `Complaint` record and contains a raw `Json` field (`payload`) storing coordinates, confidence scores, and individual class priority assignments.
 *   **VehicleDetection & TrafficViolation:** Tracked vehicles from the CCTV traffic pipelines are saved in `VehicleDetection`. Any detected violation (helmet, triple riding) references a `VehicleDetection` parent ID.
 *   **Challan:** Integrates directly with the `TrafficViolation` model via a one-to-one relationship. Automatically maps fine amounts based on the violation type.
 </details>
@@ -456,7 +454,7 @@ On Windows PowerShell use `Copy-Item` instead of `cp`. Then fill in `.env`:
 | `NEXT_PUBLIC_APP_URL` | Public URL of the web app (OAuth redirects) |
 | `FASTAPI_BASE_URL` | Where the ML backend runs (default `http://127.0.0.1:8000`) |
 | `ML_API_KEY` | Shared secret sent to the ML backend; must equal `ML_API_KEY` in `backend/.env`. Generate it like `JWT_SECRET`. |
-| `CAPACITOR_SERVER_URL` | URL the Android app loads; empty uses the bundled files |
+| `CAPACITOR_SERVER_URL` | URL the Android app loads; empty bundles only `mobile/index.html`, a page asking for a rebuild with this set |
 
 `backend/.env` holds the ML settings:
 
@@ -464,6 +462,7 @@ On Windows PowerShell use `Copy-Item` instead of `cp`. Then fill in `.env`:
 | :--- | :--- | :--- |
 | `ML_API_KEY` | empty | Required `X-API-Key` on every endpoint except `/health`. **Set it whenever the ML server is reachable from the internet**; empty leaves it open (local development only, a warning is logged). |
 | `OCR_ENABLED` | `true` | `true` loads Florence-2 and reads number plates (~1 GB RAM, ~1.6 s per plate on CPU). `false` skips loading it: plates are still detected, just not read. |
+| `DUPLICATE_ENGINE_ENABLED` | `true` | `true` loads ResNet50 + Sentence-BERT for the multimodal duplicate check (~300–400 MB RAM). `false` skips them; the web app's location rule (same type, open, within 100 m, last 30 days) still flags duplicates. |
 | `PARALLEL_PROCESSING` | `false` | `false`: one copy of each detection model, so requests for the same model run one at a time (least RAM). `true`: loads `PARALLEL_WORKERS` copies of each YOLO model so that many requests run at the same time. Florence OCR stays one shared copy either way. |
 | `PARALLEL_WORKERS` | `2` | Copies per model when parallel processing is on (each adds roughly 50–100 MB of RAM). |
 | `DEVICE` | `auto` | `auto`, `cpu` or `cuda`. |
@@ -546,6 +545,8 @@ To try a model on one image without the servers: `python run_detection.py path/t
 **Tuned for the Pi:**
 * YOLO weights are exported to NCNN at image build time. NCNN is the format Ultralytics recommends for ARM CPUs.
 * Plate OCR is off by default (`OCR_ENABLED=false`). Florence-2 needs about 1 GB of RAM and takes several seconds per plate on ARM. Turn it on for a Pi 5 with 8 GB.
+* The multimodal duplicate engine is off by default (`DUPLICATE_ENGINE_ENABLED=false`), which saves ResNet50 + Sentence-BERT (~300–400 MB RAM). Duplicates are still caught by the location rule in the web app.
+* Browsers can't change the per-video work settings (`sample_rate`, `frame_stride`, `tracker`): the web app drops them, so one upload can't hold the single model copy longer than the defaults allow.
 * One model copy (`PARALLEL_PROCESSING=false`), 4 inference threads (`ML_THREADS`), small Postgres buffers, and a Node heap cap.
 * Fonts ship in the repo, so builds work offline.
 * Measured idle footprint in testing (OCR off): ~360 MB RAM for the whole stack.
@@ -571,11 +572,12 @@ CI runs the unit, type and backend tests on both **Ubuntu and Windows**, plus th
 
 * Roles come only from the database: signup always creates a citizen, and staff accounts come from `seed-authorities.js`. There are no hard-coded logins.
 * Every API call re-checks the session against the database (`src/lib/session.ts`), so a changed role or deleted account takes effect immediately, and **changing your password signs out every other session**.
-* Five wrong passwords in a row lock the account for 15 minutes (stored in the database, so it holds across server instances).
+* Five wrong passwords for one account from one IP block that IP from that account for 15 minutes. The block is per visitor, not per account: the staff login names are public, so a per-account lock would let anyone keep the desks locked out. Text with an `@` is looked up as an email (stored lowercase), anything else as a username, and sign-up requires a real email, so no account can shadow a staff username.
+* Logging out ends every session of a citizen account. Staff desk accounts are shared, so a staff logout only clears that browser's cookie.
 * The ML backend only answers calls carrying the shared `ML_API_KEY`; the web app adds it server-side and it never reaches the browser.
 * The ML backend has no CORS (browsers never call it) and hides `/docs` and `/openapi.json` unless `DEBUG=true`. The Hugging Face models it downloads are pinned to exact commits, so a changed upstream repo can't run new code on the server.
 * State-changing API calls carrying another site's `Origin` header are refused (`src/proxy.ts`), on top of `SameSite=Lax` cookies.
-* Abuse limits: 20 reports per account per day, 10 AI scans per account per minute, 5 sign-ups per IP per hour. Authors can't upvote their own reports, and duplicates earn no leaderboard points. The per-minute and per-IP limits are kept in memory, which is exact for a single server such as the Pi. The IP comes from `X-Forwarded-For` as set by Caddy, so don't expose the Next.js port directly.
+* Abuse limits: 20 reports per account per day, 10 AI scans per account per minute, 5 sign-ups per IP per hour. Authors can't upvote their own reports, and duplicate or rejected reports earn no leaderboard points (neither for themselves nor for their upvotes). The per-minute and per-IP limits are kept in memory, which is exact for a single server such as the Pi. The IP comes from `X-Forwarded-For` as set by Caddy, so don't expose the Next.js port directly.
 * Login gives the same answer, in the same time, for unknown accounts, wrong passwords and Google-only accounts.
 * Last review followed the [Strix](https://github.com/usestrix/strix) methodology. Remaining known risk: the pinned `torch`/`transformers` versions carry advisories that apply only when loading untrusted model files (this app loads only its own pinned models). Upgrading them requires moving off torch 2.2.2.
 * Staff pages and APIs check the role on the server: municipal routes need `municipal`/`admin`, traffic routes `traffic`/`admin`, and chats are limited to the thread owner or the matching department.

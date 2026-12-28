@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { allow } from "./rateLimit";
+import { allow, forget } from "./rateLimit";
 
 describe("allow", () => {
   it("permits up to the limit inside a window, then blocks, then resets", () => {
@@ -9,5 +9,12 @@ describe("allow", () => {
     vi.advanceTimersByTime(1000);
     expect(allow("k", 2, 1000)).toBe(true);
     vi.useRealTimers();
+  });
+
+  it("forget clears a key's count", () => {
+    allow("f", 1, 60_000);
+    expect(allow("f", 1, 60_000)).toBe(false);
+    forget("f");
+    expect(allow("f", 1, 60_000)).toBe(true);
   });
 });

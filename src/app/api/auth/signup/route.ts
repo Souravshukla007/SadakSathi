@@ -11,13 +11,19 @@ export async function POST(req: Request) {
             return NextResponse.json({ message: 'Too many sign-ups from this network. Try again in an hour.' }, { status: 429 });
         }
         const body = await req.json();
-        const { firstName, lastName, email, password } = body;
+        const { firstName, lastName, password } = body;
+        // Stored lowercase so "Asha@x.com" and "asha@x.com" (e.g. from Google) are one account.
+        const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
 
-        if (typeof firstName !== 'string' || typeof lastName !== 'string' || typeof email !== 'string' || !firstName || !lastName || !email || !password) {
+        if (typeof firstName !== 'string' || typeof lastName !== 'string' || !firstName || !lastName || !email || !password) {
             return NextResponse.json({ message: 'Missing required fields' }, { status: 400 });
         }
         if (typeof password !== 'string' || password.length < 8) {
             return NextResponse.json({ message: 'Password must be at least 8 characters.' }, { status: 400 });
+        }
+        // Login treats text without "@" as a username: an "email" like "traffic_desk" would shadow a staff login.
+        if (!/^[^@\s]+@[^@\s]+$/.test(email)) {
+            return NextResponse.json({ message: 'Enter a valid email address.' }, { status: 400 });
         }
         // Names appear on the public feed and leaderboard; 254 is the longest valid email address.
         if (firstName.length > 50 || lastName.length > 50 || email.length > 254 || password.length > 200) {
